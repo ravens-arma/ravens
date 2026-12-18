@@ -11,6 +11,8 @@ German version: [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [Unreleased]
 
+## [Muninn 0.11.28] - 2026-12-18 (data pipeline)
+
 ### Added
 - `muninn data not-started`: records the mod versions of a measurement that did not start for a lasting reason
   (a script that does not compile, a needed mod gone from the Workshop) in ravens-data's `ci/not-started.json`.

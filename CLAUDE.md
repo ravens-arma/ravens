@@ -216,7 +216,12 @@
   charts' background (Huginn's `t33/t50/t100/world/ai`, Muninn `internal/report/impact.go`), colour schemes,
   platform toggles, client logs, findings `game_slowed`/`player_impact`, and the `-read`/`-only` change.
 - Muninn 0.11.27 (12 December 2026): the player guide on the page and brighter dark-mode impact colours.
-- Next: Muninn 0.11.28 with `muninn bisect` (docs/DESIGN.md "Plan: `muninn bisect`") and the rest planned there
+- Muninn 0.11.28 (18 December 2026): ravens-data pipeline overhaul. The measuring workflow files its own
+  measurements right away (`data add -hold-differs`, exit 4 leaves the issue for review), remembers mod versions that
+  did not start in `ci/not-started.json` (`data not-started`), and the plan skips those and versions in open
+  ci-review issues (`watch -not-started -review`). Cause: no ci-review issue was filed from 11 to 18 December, so
+  new versions never reached the data and the same mods were measured daily.
+- Next: Muninn 0.11.29 with `muninn bisect` (docs/DESIGN.md "Plan: `muninn bisect`") and the rest planned there
   (Ben, 10 December 2026, not started): mod folders from the log's CLI Params, `initcost -add`, percent next to
   functions/types, `-h`/`--help`, the not-started-server fixes, and ravens-data's retry and self-starting runs.
 - Huginn 1.9.2 (Ben, 12 December 2026): the same session number for a player after a rejoin (DESIGN.md "Plan: Huginn

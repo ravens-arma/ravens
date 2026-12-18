@@ -11,6 +11,18 @@ Englische Fassung: [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unveröffentlicht]
 
+## [Muninn 0.11.28] - 2026-12-18 (Daten-Pipeline)
+
+### Hinzugefügt
+- `muninn data not-started`: merkt sich die Mod-Versionen einer Messung, die aus einem bleibenden Grund nicht
+  gestartet sind (ein Skript, das nicht kompiliert, eine benötigte Mod, die nicht mehr im Workshop ist), in
+  `ci/not-started.json` von ravens-data.
+- `muninn data watch -not-started <Datei> -review <issues.json>`: lässt diese Mod-Versionen aus, bis die Mod oder das
+  Spiel eine neue Version hat, ebenso Mod-Versionen, deren Messung in einem offenen Review-Ticket wartet; der Plan
+  führt sie unter `skipped`.
+- `muninn data add -hold-differs`: endet mit Status 4, wenn ein Wert von einer früheren Messung abweicht. So kann der
+  Mess-Workflow seine eigenen Messungen sofort einreihen und nur diese zur Prüfung liegen lassen.
+
 ## [Muninn 0.11.27] - 2026-12-12 (Spieler-Anleitung)
 
 ### Neu
