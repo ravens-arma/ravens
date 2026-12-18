@@ -41,6 +41,9 @@ type Plan struct {
 	// while the pages of the mods that need it still list it): the server cannot download it, so the measurement
 	// would fail. They come back by themselves once their author drops or replaces that mod.
 	LeftOut []string `json:"left_out,omitempty"`
+	// Skipped: due mods not planned because they did not start on this game version (ci/not-started.json) or
+	// their measurement waits for review in an open issue.
+	Skipped []string `json:"skipped,omitempty"`
 	Errors  []string `json:"errors,omitempty"`
 }
 
@@ -54,8 +57,8 @@ const (
 
 // Watch resolves the watchlist on the Workshop and returns the mods whose current version (with the current
 // versions of what they need) the data does not hold yet for game, grouped for measuring. With all, every
-// watched mod is due (a new game version).
-func Watch(c *workshop.Client, wl Watchlist, idx []IndexEntry, game string, all bool, log io.Writer) Plan {
+// watched mod is due (a new game version). skip (may be nil) gives why a due mod version is not planned (Skipper).
+func Watch(c *workshop.Client, wl Watchlist, idx []IndexEntry, game string, all bool, skip func(guid, version string) string, log io.Writer) Plan {
 	var p Plan
 	exclude := map[string]bool{}
 	for _, g := range wl.Exclude {
@@ -142,6 +145,13 @@ func Watch(c *workshop.Client, wl Watchlist, idx []IndexEntry, game string, all 
 		}
 		if !all && game != "" && known(game, m.GUID, m.Version, needs) != "" {
 			continue
+		}
+		if skip != nil {
+			if why := skip(m.GUID, m.Version); why != "" {
+				p.Skipped = append(p.Skipped, fmt.Sprintf("%s %s (%s): %s", m.Name, m.Version, m.GUID, why))
+				fmt.Fprintf(log, "skipped: %s %s (%s): %s\n", m.Name, m.Version, m.GUID, why)
+				continue
+			}
 		}
 		if why, err := neededGone(m, isGone); err != nil {
 			p.Errors = append(p.Errors, err.Error())

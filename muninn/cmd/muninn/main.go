@@ -90,6 +90,8 @@ func main() {
 	case len(args) >= 1 && args[0] == "data":
 		if err = runData(args[1:], os.Stdout); errors.Is(err, errRejected) {
 			os.Exit(3)
+		} else if errors.Is(err, errHeld) {
+			os.Exit(4)
 		}
 	case len(args) >= 1 && args[0] != "compare":
 		var o options

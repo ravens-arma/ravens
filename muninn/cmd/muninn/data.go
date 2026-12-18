@@ -16,12 +16,13 @@ import (
 )
 
 const dataUsage = `usage: muninn data check <initcost.json | issue body>
-       muninn data add -data <folder> -by <login> [-issue N] [-reply <file>] <initcost.json | issue body>
+       muninn data add -data <folder> -by <login> [-issue N] [-reply <file>] [-hold-differs] <initcost.json | issue body>
        muninn data index -data <folder>
        muninn data built-for -data <folder>
        muninn data withdraw -data <folder> -issue N [-mod <GUID>] -reason <text> [-reply <file>]
        muninn data watch -watchlist <file> -index <index.json> [-queue <requests.json> [-rules <rules.json>]]
-                         [-game <version>] [-all] [-o <plan.json>]
+                         [-not-started <not-started.json>] [-review <issues.json>] [-game <version>] [-all] [-o <plan.json>]
+       muninn data not-started -not-started <not-started.json> [-issue N] <initcost.json>
        muninn data request -index <index.json> -queue <requests.json> [-rules <rules.json>] -by <login> -issue N
                            [-reply <file>] <issue body>
        muninn data body <initcost.json>
@@ -37,10 +38,18 @@ issue text for a measurement (summary and encoded data, as the form would carry 
 the requested mods due in this run (pinned to their versions) and marks them planned in the queue file. request
 (for the request workflow) answers a measurement request: it queues the mod versions the data lacks, within the
 rules, and writes the reply; it exits with status 3 when the request cannot be taken (the reply says why).
+With -hold-differs (the measuring workflow's own filing), add exits with status 4 when a value differs from an
+earlier measurement: the files are written, the workflow drops them and leaves the issue for review. not-started
+records the mod versions of a measurement that did not start for a lasting reason (a compile error, a needed mod
+gone from the Workshop); watch -not-started leaves them out until the mod or the game changes, and watch -review
+(the open review issues, gh issue list --json number,body) leaves out mod versions that wait for review.
 `
 
 // errRejected: the measurement was checked and cannot be filed (exit status 3, the reply says why).
 var errRejected = errors.New("the measurement cannot be filed")
+
+// errHeld: add -hold-differs filed a value that differs from an earlier measurement (exit status 4).
+var errHeld = errors.New("a value differs from an earlier measurement: held for review")
 
 func runData(args []string, w io.Writer) error {
 	if len(args) == 0 {
@@ -62,6 +71,9 @@ func runData(args []string, w io.Writer) error {
 	out := fs.String("o", "", "watch: write the plan (JSON) to this file instead of standard output")
 	queuePath := fs.String("queue", "", "watch, request: the request queue (ci/requests.json), rewritten")
 	rulesPath := fs.String("rules", "", "watch, request: the request rules (ci/rules.json; defaults without)")
+	notStarted := fs.String("not-started", "", "watch, not-started: the mod versions that did not start (ci/not-started.json)")
+	review := fs.String("review", "", "watch: the open review issues (gh issue list --json number,body)")
+	holdDiffers := fs.Bool("hold-differs", false, "add: exit with status 4 when a value differs from an earlier measurement")
 	fs.Usage = func() { io.WriteString(w, dataUsage); fs.PrintDefaults() }
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -106,7 +118,12 @@ func runData(args []string, w io.Writer) error {
 		if *watchlist == "" || *indexPath == "" {
 			return errors.New("give -watchlist and -index")
 		}
-		return dataWatch(*watchlist, *indexPath, *game, *all, *out, *queuePath, *rulesPath, w)
+		return dataWatch(*watchlist, *indexPath, *game, *all, *out, *queuePath, *rulesPath, *notStarted, *review, w)
+	case "not-started":
+		if *notStarted == "" || fs.NArg() != 1 {
+			return errors.New("give -not-started and the initcost.json")
+		}
+		return dataNotStarted(*notStarted, fs.Arg(0), *issue, w)
 	case "request":
 		if *indexPath == "" || *queuePath == "" || *by == "" || *issue <= 0 || fs.NArg() != 1 {
 			return errors.New("give -index, -queue, -by, -issue and the issue body")
@@ -163,7 +180,17 @@ func runData(args []string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return writeReply(community.Comment(res))
+	if err := writeReply(community.Comment(res)); err != nil {
+		return err
+	}
+	if *holdDiffers {
+		for _, x := range res {
+			if x.Status == community.Differs && !x.Repeat {
+				return errHeld
+			}
+		}
+	}
+	return nil
 }
 
 func readIndexFile(path string) ([]community.IndexEntry, error) {
@@ -235,7 +262,7 @@ func dataRequest(bodyPath, indexPath, queuePath, rulesPath, by string, issue int
 }
 
 // dataWatch writes the measuring plan for a watchlist, with the requests due in this run when queuePath is given.
-func dataWatch(watchlist, indexPath, game string, all bool, out, queuePath, rulesPath string, w io.Writer) error {
+func dataWatch(watchlist, indexPath, game string, all bool, out, queuePath, rulesPath, notStartedPath, reviewPath string, w io.Writer) error {
 	wl, err := community.ReadWatchlist(watchlist)
 	if err != nil {
 		return err
@@ -251,7 +278,24 @@ func dataWatch(watchlist, indexPath, game string, all bool, out, queuePath, rule
 	if out == "" {
 		log = os.Stderr
 	}
-	p := community.Watch(workshop.New(), wl, idx, game, all || game == "", log)
+	ns, err := community.ReadNotStarted(notStartedPath)
+	if notStartedPath == "" {
+		ns, err = community.NotStarted{}, nil
+	}
+	if err != nil {
+		return err
+	}
+	review := map[string]int{}
+	if reviewPath != "" {
+		b, err := os.ReadFile(reviewPath)
+		if err != nil {
+			return err
+		}
+		if review, err = community.InReview(b); err != nil {
+			return err
+		}
+	}
+	p := community.Watch(workshop.New(), wl, idx, game, all || game == "", community.Skipper(ns, review, game), log)
 	if queuePath != "" {
 		rules := community.DefaultRules
 		if rulesPath != "" {
@@ -277,8 +321,8 @@ func dataWatch(watchlist, indexPath, game string, all bool, out, queuePath, rule
 		return err
 	}
 	b = append(b, '\n')
-	fmt.Fprintf(log, "game %s: %d mods watched, %d due, %d groups, %d left out, %d errors\n", game, p.Watched, p.Due,
-		len(p.Groups), len(p.LeftOut), len(p.Errors))
+	fmt.Fprintf(log, "game %s: %d mods watched, %d due, %d groups, %d left out, %d skipped, %d errors\n", game, p.Watched,
+		p.Due, len(p.Groups), len(p.LeftOut), len(p.Skipped), len(p.Errors))
 	for _, e := range p.Errors {
 		fmt.Fprintln(log, "  error:", e)
 	}
@@ -287,4 +331,36 @@ func dataWatch(watchlist, indexPath, game string, all bool, out, queuePath, rule
 		return err
 	}
 	return os.WriteFile(out, b, 0o644)
+}
+
+// dataNotStarted records the mods of a measurement that did not start for a lasting reason.
+func dataNotStarted(path, report string, issue int, w io.Writer) error {
+	b, err := os.ReadFile(report)
+	if err != nil {
+		return err
+	}
+	r, err := community.Extract(string(b))
+	if err != nil {
+		return err
+	}
+	ns, err := community.ReadNotStarted(path)
+	if err != nil {
+		return err
+	}
+	ws := workshop.New()
+	lookup := func(guid string) (string, string) {
+		m, err := ws.Mod(guid)
+		if err != nil {
+			return "", ""
+		}
+		return m.Name, m.Version
+	}
+	ns, added := community.RecordNotStarted(ns, r, lookup, issue, time.Now().UTC().Format("2006-01-02"))
+	for _, f := range added {
+		fmt.Fprintf(w, "not started: %s %s (%s) on %s: %s\n", f.Name, f.Version, f.GUID, f.Game, f.Reason)
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	return community.WriteNotStarted(path, ns)
 }

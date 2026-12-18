@@ -11,6 +11,15 @@ German version: [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [Unreleased]
 
+### Added
+- `muninn data not-started`: records the mod versions of a measurement that did not start for a lasting reason
+  (a script that does not compile, a needed mod gone from the Workshop) in ravens-data's `ci/not-started.json`.
+- `muninn data watch -not-started <file> -review <issues.json>`: leaves out those mod versions until the mod or the
+  game has a new version, and the mod versions whose measurement waits in an open review issue; the plan lists them
+  under `skipped`.
+- `muninn data add -hold-differs`: exits with status 4 when a value differs from an earlier measurement, so the
+  measuring workflow can file its own measurements right away and leave only those for review.
+
 ## [Muninn 0.11.27] - 2026-12-12 (player guide)
 
 ### Added
